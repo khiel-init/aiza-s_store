@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0e6b49"><link rel="manifest" href="manifest.json"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Iza's Store"><link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png"><title>Aiza’s Store Price List</title><link rel="stylesheet" href="assets/css/style.css"></head>
+<body>
+<header><div class="hin"><div><h1 id="ttl">Aiza’s Store</h1><p id="sub">Wholesale and retail prices</p></div><button type="button" class="btn hfilter" id="missingPriceBtn" aria-pressed="false">Missing price</button><div class="adm" id="adm"></div></div></header>
+<div class="bar"><div class="sw"><input id="q" type="search" placeholder="Search products…" autocomplete="off" aria-label="Search products"><button type="button" class="mic" id="mic" aria-label="Search by voice" title="Search by voice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button type="button" class="mic scn" id="scn" aria-label="Scan barcode" title="Scan barcode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 9v6M12 9v6M16 9v6"/></svg></button></div><nav class="chips" id="chips" aria-label="Categories"></nav></div>
+<div id="tools" hidden></div>
+<main id="list" aria-live="polite"><div class="empty">Loading prices…</div></main>
+<footer><p>“—” = no price listed. “?” = handwriting unclear, please double-check. Wholesale = per pack/box. Retail = per piece.</p></footer>
+<dialog id="dg"></dialog><dialog id="sc" aria-label="Barcode scanner"></dialog><div id="toast" role="status"></div>
+<script src="assets/js/script.js" defer></script>
+<script>
+/* PWA: register service worker (relative path, works under /iza-s_store/) and pick up new versions */
+if('serviceWorker' in navigator){addEventListener('load',function(){
+var had=!!navigator.serviceWorker.controller,going=false;
+function safe(){try{return !(edit||dirty||busy||document.getElementById('dg').open||document.getElementById('sc').open)}catch(e){return true}}
+function reload(){if(going)return;if(!safe()){setTimeout(reload,3000);return}going=true;location.reload()}
+navigator.serviceWorker.addEventListener('controllerchange',function(){if(had)reload()});
+navigator.serviceWorker.register('service-worker.js',{scope:'./',updateViaCache:'none'}).then(function(r){
+document.addEventListener('visibilitychange',function(){if(!document.hidden)r.update().catch(function(){})});
+setInterval(function(){r.update().catch(function(){})},3600000)}).catch(function(){})})}
+</script></body></html>
