@@ -5,7 +5,7 @@ const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nu
 const SMALL=new Set(['at','ng','sa','and','of','or','choco']);
 const titleCase=s=>s.trim().split(/\s+/).map((w,i)=>i&&SMALL.has(w.toLowerCase())?w.toLowerCase():w.replace(/\p{L}/u,c=>c.toUpperCase())).join(' ');
 const cleanName=s=>s.replace(/\s+/g,' ').trim();
-let S={cats:[],items:[]},cat='All',missingOnly=false,edit=false,dirty=false,busy=false,st='',sha=null,timer=null,etag=null,last='',tt,ver=0,q=Promise.resolve(),base='';
+let S={cats:[],items:[]},cat='All',missingOnly=false,edit=false,dirty=false,busy=false,st='',sha=null,timer=null,etag=null,last='',tt,ver=0,q=Promise.resolve(),base='',savedAt=0;
 const GK='aiza_gh_v1',dg=$('dg'),missingBtn=$('missingPriceBtn');
 const sig=d=>JSON.stringify(d);
 const mon=v=>v==null||v===''?null:typeof v==='number'?'₱'+v.toLocaleString('en-PH',{minimumFractionDigits:v%1?2:0}):/^\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)+$/.test(String(v).trim())?'₱'+String(v).trim().replace(/\s*\/\s*/g,' / ₱'):String(v);
@@ -21,7 +21,7 @@ const bcs=i=>[].concat(i.b||[]).map(String);
 const parseCodes=s=>[...new Set(String(s).split(/[\s,;]+/).map(x=>x.trim()).filter(Boolean))];
 const byCode=code=>S.items.find(i=>bcs(i).some(b=>bc(b)===bc(code)));
 const addCode=(inp,code)=>{const l=parseCodes(inp.value);if(!l.some(x=>bc(x)===bc(code)))l.push(code);inp.value=l.join(', ')};
-function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2200)}
+function toast(m,ms){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),ms||2200)}
 
 /* ---------- dialog helper ---------- */
 function dlg(title,fields,okTxt,onOk,danger){
@@ -168,17 +168,22 @@ let remote;try{remote=JSON.parse(unb(j.content))}catch(e){throw new Error('data.
 if(norm(remote)!==base)throw new Error('conflict');
 sha=j.sha;return ghPut(c,out,1)}
 if(!r.ok)throw new Error(r.status);sha=(await r.json()).content.sha;base=norm(out)}
-const mark=()=>{dirty=true;ver++;st='Saving…';adm();clearTimeout(timer);timer=setTimeout(flush,1200)};
+const why=e=>{const m=e&&e.message;return m==='conflict'?'Changed on another device — reload to get the latest'
+:m==='401'?'GitHub token is invalid or expired — tap ⚙ and enter a new token'
+:m==='403'?'GitHub refused (no write permission or rate limit) — tap ⚙ and check the token'
+:m==='404'?'Repo/branch not found, or the token has no access to it — tap ⚙ and check'
+:m==='Failed to fetch'||m==='Load failed'||m==='NetworkError when attempting to fetch resource.'?'No internet — your change is not saved yet':'Couldn’t save ('+m+')'};
+const mark=()=>{dirty=true;ver++;st='Saving…';adm();clearTimeout(timer);timer=setTimeout(flush,600)};
 // Saves run one at a time; edits made during a save keep dirty=true and are saved right after.
 const flush=()=>q=q.then(run);
 async function run(){
 if(!dirty)return;const c=cfgGet();
 if(!c){st='Not connected to GitHub';adm();return}
 const v=ver,out={cats:S.cats,items:S.items.filter(i=>i.n)};busy=true;adm();
-try{await ghPut(c,out);last=sig(out);if(v===ver){dirty=false;st='Saved'}}
-catch(e){st=e.message==='conflict'?'Changed on another device — reload to get the latest':'Couldn’t save ('+e.message+')'}
+try{await ghPut(c,out);last=sig(out);savedAt=Date.now();if(v===ver){dirty=false;st='Saved'}}
+catch(e){st=why(e);toast(st,6000)}
 busy=false;adm()}
-async function done(){clearTimeout(timer);if(dirty)await flush();if(dirty)return;edit=false;st='';draw();adm();toast('Editing finished')}
+async function done(){clearTimeout(timer);if(dirty)await flush();if(dirty){toast('Not saved yet — '+st,6000);return}edit=false;st='';draw();adm();toast('Editing finished')}
 function adm(){const a=$('adm');a.replaceChildren();if(!edit)return;
 a.append(el('span','st',st||'Edit mode'));
 const d=el('button','btn pri','Done'),s=el('button','btn','⚙');d.disabled=busy;d.onclick=done;
@@ -196,7 +201,7 @@ function login(){
 dlg('Admin access',[{k:'p',l:'Secret key',type:'password'}],'Enter',async I=>{
 if(!await chk(I.p.value))return 'Incorrect secret key.';
 const c=cfgGet();if(!c){connect();return}
-try{S=await ghGet(c);last=sig(S);st=''}catch(e){st='Couldn’t load ('+e.message+')'}
+try{S=await ghGet(c);last=sig(S);st=''}catch(e){const m=e.message;toast(m==='data.json'?'data.json on GitHub is not in the right format':why({message:m}),6000);if(m==='401'||m==='403'||m==='404')setTimeout(connect,50);return}
 edit=true;draw();adm()})}
 
 /* ---------- AI helper (admin only; key stays in this browser) ---------- */
@@ -313,10 +318,11 @@ scn.onclick=()=>scan();
 
 /* ---------- load + refresh ---------- */
 function apply(d){if(!d||!Array.isArray(d.items)||!Array.isArray(d.cats)||edit||dirty||dg.open)return;
-const s=sig(d);if(s===last)return;last=s;S=d;draw()}
+const s=sig(d);if(s===last)return;if(Date.now()-savedAt<180000)return; // just saved: the live copy may still be the old one
+last=s;S=d;draw()}
 async function boot(){
 if(!last){try{apply(await(await fetch('data.json',{cache:'no-cache'})).json())}catch(e){if(!last)$('list').replaceChildren(el('div','empty','Couldn’t load the price list. Please try refreshing the page.'))}}
-if(rp){try{const r=await fetch('https://api.github.com/repos/'+rp+'/contents/data.json',{headers:{Accept:'application/vnd.github.raw+json',...(etag?{'If-None-Match':etag}:{})}});
+if(rp){try{const r=await fetch('https://api.github.com/repos/'+rp+'/contents/data.json',{cache:'no-store',headers:{Accept:'application/vnd.github.raw+json',...(etag?{'If-None-Match':etag}:{})}});
 if(r.ok){etag=r.headers.get('ETag');apply(await r.json())}}catch(e){}}}
 let qt;$('q').oninput=()=>{aiHits=null;clearTimeout(qt);qt=setTimeout(()=>draw(1),100)};
 
@@ -343,5 +349,6 @@ if(SR)mic.onclick=voice;else mic.hidden=true;
 let taps=0,tapT;
 $('ttl').onclick=()=>{if(edit||dg.open)return;taps++;clearTimeout(tapT);tapT=setTimeout(()=>taps=0,2000);if(taps>=10){taps=0;clearTimeout(tapT);login()}};
 setInterval(()=>{if(!edit&&!dg.open&&!document.hidden)boot()},60000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty){clearTimeout(timer);flush()}});
 addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 boot();
