@@ -1,6 +1,6 @@
 'use strict';
 /* Bump VERSION whenever you change the list of cached files or want to force-clear old caches. */
-const VERSION = 'v5';
+const VERSION = 'v6';
 const PREFIX = 'iza-store-';
 const PAGES = PREFIX + 'pages-' + VERSION;   // index.html, style.css, script.js, data.json, manifest
 const ICONS = PREFIX + 'icons-' + VERSION;   // icons (cache-first)
