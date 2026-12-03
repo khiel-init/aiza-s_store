@@ -5,7 +5,7 @@ const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nu
 const SMALL=new Set(['at','ng','sa','and','of','or','choco']);
 const titleCase=s=>s.trim().split(/\s+/).map((w,i)=>i&&SMALL.has(w.toLowerCase())?w.toLowerCase():w.replace(/\p{L}/u,c=>c.toUpperCase())).join(' ');
 const cleanName=s=>s.replace(/\s+/g,' ').trim();
-let S={cats:[],items:[]},cat='All',missingOnly=false,edit=false,dirty=false,busy=false,st='',sha=null,timer=null,etag=null,last='',tt,ver=0,q=Promise.resolve(),base='',savedAt=0;
+let S={cats:[],items:[]},cat='All',missingOnly=false,edit=false,dirty=false,busy=false,st='',sha=null,timer=null,etag=null,last='',tt,ver=0,q=Promise.resolve(),base='',savedAt=0,role='guest',cart=[],pmode='r',recv='';
 const GK='aiza_gh_v1',dg=$('dg'),missingBtn=$('missingPriceBtn');
 const sig=d=>JSON.stringify(d);
 const mon=v=>v==null||v===''?null:typeof v==='number'?'₱'+v.toLocaleString('en-PH',{minimumFractionDigits:v%1?2:0}):/^\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)+$/.test(String(v).trim())?'₱'+String(v).trim().replace(/\s*\/\s*/g,' / ₱'):String(v);
@@ -22,6 +22,22 @@ const parseCodes=s=>[...new Set(String(s).split(/[\s,;]+/).map(x=>x.trim()).filt
 const byCode=code=>S.items.find(i=>bcs(i).some(b=>bc(b)===bc(code)));
 const addCode=(inp,code)=>{const l=parseCodes(inp.value);if(!l.some(x=>bc(x)===bc(code)))l.push(code);inp.value=l.join(', ')};
 function toast(m,ms){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),ms||2200)}
+
+/* ---------- sounds: synthesised with Web Audio (no files, works offline) ---------- */
+let AC=null;
+function ac(){try{if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;AC=new C()}if(AC.state==='suspended')AC.resume();return AC}catch(e){return null}}
+['pointerdown','touchend','keydown'].forEach(t=>addEventListener(t,ac,{passive:true})); // phones only allow sound after a tap, so unlock on the first one
+function tone(f,d,o){o=o||{};const c=ac();if(!c)return;
+const go=()=>{try{const t=c.currentTime+(o.at||0),os=c.createOscillator(),g=c.createGain();os.type=o.type||'square';os.frequency.setValueAtTime(f,t);
+g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(o.v||.4,t+.008);g.gain.exponentialRampToValueAtTime(0.0001,t+d);
+os.connect(g);g.connect(c.destination);os.start(t);os.stop(t+d+.03)}catch(e){}};
+c.state==='running'?go():c.resume().then(go).catch(()=>{})}
+const sfx={
+tap(){tone(1000,.07,{v:.55})},                                  // cart icon tap (loud click)
+unlock(){tone(880,.12,{type:'triangle',v:.6});tone(1320,.2,{type:'triangle',v:.6,at:.12})}, // 3rd tap: cashier mode opens
+beep(){tone(1800,.12,{v:.45})},                                  // product scanned / added
+bad(){tone(240,.14,{type:'sawtooth',v:.45});tone(180,.22,{type:'sawtooth',v:.45,at:.16})} // not found / no price
+};
 
 /* ---------- dialog helper ---------- */
 function dlg(title,fields,okTxt,onOk,danger){
@@ -41,6 +57,107 @@ dg.append(f);dg.showModal();
 if(!danger){const a=f.querySelector('input,select');if(a)a.focus()}}
 dg.onclick=e=>{if(e.target===dg)dg.close()};
 const confirmDlg=(m,fn)=>dlg('Are you sure?',[{p:m}],'Delete',()=>{fn()},1);
+
+/* ---------- cashier mode: no password. Read + checkout only; never edits, never touches data.json or the GitHub token ---------- */
+const STORE='Aiza’s Store',CK='aiza_cashier';
+const cashierOn=()=>{try{return localStorage.getItem(CK)==='1'}catch(e){return false}};
+const modeName=()=>edit?'Edit':role==='cashier'?'Cashier':'Price List';
+function paintTitle(){const t=$('ttl'),m=modeName(),b=el('span','role',m);b.dataset.m=m.toLowerCase().replace(' ','');t.textContent=STORE;t.append(b)}
+function setCashier(on){role=on?'cashier':'guest';try{on?localStorage.setItem(CK,'1'):localStorage.removeItem(CK)}catch(e){}
+if(!on){cart=[];pmode='r';recv='';try{if(location.hash==='#cashier')history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
+paintTitle();draw();adm()}
+function exitCashier(){if(!cart.length){setCashier(false);return}dlg('Exit cashier?',[{p:'The cart will be emptied.'}],'Exit',()=>{setCashier(false)},1)}
+const asAdmin=()=>{role='admin';cart=[];pmode='r';recv='';try{localStorage.removeItem(CK)}catch(e){}};
+const rnd=n=>Math.round(n*100)/100;
+// Price state of an item in the current mode: ok (one price), none (missing/unreadable) or pick (e.g. "10/25": cashier must choose one).
+function pst(it,pk){const v=pmode==='w'?it.w:it.r;if(v==null||v==='')return{k:'none'};const n=num(v);
+if(typeof n==='number')return n>=0?{k:'ok',p:n}:{k:'none'};
+if(typeof n==='string'){const o=n.split('/').map(x=>Number(x.trim())),c=pk&&pk[pmode];return o.includes(c)?{k:'ok',p:c}:{k:'pick',o}}
+return{k:'none'}}
+function calc(){let t=0,bad=false;const rows=cart.map(l=>{const s=pst(l.ref,l.pk);if(s.k==='ok')t+=s.p*l.qty;else bad=true;return{l,s}});return{rows,t:rnd(t),bad}}
+const pname=()=>pmode==='w'?'wholesale':'retail';
+function addCart(it){
+const l0=cart.find(x=>x.ref===it),s=pst(it,l0&&l0.pk);
+if(s.k==='none'){sfx.bad();toast('No '+pname()+' price');return}
+const put=c=>{let l=cart.find(x=>x.ref===it);if(l)l.qty++;else cart.push(l={ref:it,qty:1,pk:null});if(c!=null)(l.pk=l.pk||{})[pmode]=c;sfx.beep();cbar();toast('Added: '+it.n)};
+if(s.k==='ok'){put();return}
+const t=s.o.map(x=>mon(x));
+dlg('Pick a price',[{p:it.n+' has more than one '+pname()+' price.'},{k:'p',l:'Price',opts:t}],'Add to cart',I=>{put(s.o[t.indexOf(I.p.value)])})}
+function modeSeg(onSet){const g=el('div','seg');[['r','Retail'],['w','Wholesale']].forEach(([k,t])=>{const b=el('button','sg'+(pmode===k?' on':''),t);b.type='button';b.setAttribute('aria-pressed',String(pmode===k));b.onclick=()=>{if(pmode!==k){pmode=k;onSet()}};g.append(b)});return g}
+const cbar=()=>{if(role==='cashier'&&cashUpd)cashUpd()};
+// Cashier screen: no price list. Only a scan button, the cart, and (while typing in search) matching names to add.
+let cashUpd=null;
+function cashDraw(){
+const L=$('list'),h=L.firstElementChild;
+if(cashUpd&&h&&h.classList.contains('cashcard')&&L.children.length===1){cashUpd();return}
+const c=el('article','card cashcard'),sw=el('div','segw'),sb=el('button','btn pri','Scan barcode'),rs=el('div'),ln=el('div'),tot=el('div','ctot'),note=el('div','err'),lb=el('label',0,'Amount received'),inp=el('input'),chg=el('div','chg'),
+bs=el('button','btn pri','Save receipt'),bp=el('button','btn soon'),ns=el('button','btn','New sale');
+sb.type=bs.type=bp.type=ns.type='button';
+inp.type='text';inp.inputMode='decimal';inp.placeholder='e.g. 500';inp.value=recv;lb.append(inp);
+sb.onclick=()=>$('scn').click();
+bp.setAttribute('aria-disabled','true');bp.append('Print receipt',el('span','badge','Coming soon'));bp.onclick=()=>toast('Receipt printing — coming soon');
+const updChg=()=>{const r=num(recv),{t}=calc();chg.className='chg';chg.textContent='';
+if(recv.trim()===''||typeof r!=='number'||Number.isNaN(r))return;const d=rnd(r-t);chg.textContent=d>=0?'Change: '+mon(d):'Short: '+mon(-d);if(d<0)chg.classList.add('short')};
+const upd=()=>{
+sw.replaceChildren(modeSeg(upd));
+const qs=$('q').value.trim(),qw=words(qs);rs.replaceChildren();
+if(qw.length){let f=rank(qw).slice(0,8);if(/^\d{8,14}$/.test(qs)){const m=byCode(qs);if(m&&!f.includes(m))f=[m,...f]}
+if(!f.length)rs.append(el('div','empty sm','No match for “'+qs+'”.'));
+f.forEach(it=>{const r=el('div','ci'),a=el('div','cr'),n=el('div'),b=el('button','btn pri','+ Add');b.type='button';
+if(pst(it).k==='none'){b.disabled=true;b.textContent='No price'}
+b.onclick=()=>{addCart(it);$('q').value='';upd()};
+n.append(el('div','n',it.n));if(it.t)n.append(el('div','nt',it.t));a.append(n,b);r.append(a);rs.append(r)})}
+const {rows,t,bad}=calc();ln.replaceChildren();
+if(!rows.length)ln.append(el('div','empty sm','Cart is empty. Scan a barcode or search a product name.'));
+rows.forEach(({l,s})=>{const r=el('div','ci'),a=el('div','cr'),q=el('div','qt'),m=el('button','qb','−'),p=el('button','qb','+');
+m.type=p.type='button';m.setAttribute('aria-label','Less');p.setAttribute('aria-label','More');
+m.onclick=()=>{if(--l.qty<1)cart=cart.filter(x=>x!==l);upd()};p.onclick=()=>{l.qty++;upd()};
+q.append(m,el('span','qn',l.qty),p);
+a.append(el('div','n',l.ref.n));r.append(a);
+const b=el('div','cr');
+if(s.k==='ok'){const u=el('small',0,mon(s.p)+' × '+l.qty+(pmode==='w'?' · per pack/box':''));b.append(u,el('b','lt',mon(rnd(s.p*l.qty))))}
+else if(s.k==='none')b.append(el('span','cf','No '+pname()+' price'));
+else{const sel=el('select');['Pick a price…',...s.o.map(x=>mon(x))].forEach((x,i)=>{const o=el('option',0,x);o.value=i-1;sel.append(o)});
+sel.onchange=()=>{if(+sel.value>=0){(l.pk=l.pk||{})[pmode]=s.o[+sel.value];upd()}};b.append(sel)}
+r.append(b,q);ln.append(r)});
+tot.replaceChildren(el('span',0,'Total'),el('span',0,mon(t)));
+note.textContent=bad?'Fix or remove the flagged items to save the receipt.':'';
+bs.disabled=!rows.length||bad;ns.disabled=!rows.length&&recv===''&&!qs;updChg()};
+inp.oninput=()=>{recv=inp.value;updChg()};
+bs.onclick=saveReceipt;
+ns.onclick=()=>{cart=[];pmode='r';recv='';inp.value='';$('q').value='';upd()};
+c.append(sw,sb,rs,ln,tot,lb,chg,note,bs,bp,ns);
+L.replaceChildren(c);cashUpd=upd;upd()}
+// Receipt image: 384px wide, drawn at 2× so text is sharp. Names wrap; nothing is stored anywhere.
+function receiptCanvas(){
+const {rows,t}=calc(),r=num(recv),has=recv.trim()!==''&&typeof r==='number'&&!Number.isNaN(r);
+const W=384,P=16,LH=1.35,F='"Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',m=n=>'₱'+n.toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2}),fn=(w,z)=>w+' '+z+'px '+F;
+const mc=el('canvas').getContext('2d'),ops=[];let y=P;
+const wrap=(s,f,mw)=>{mc.font=f;const o=[];let c='';s.split(' ').forEach(w=>{const x=c?c+' '+w:w;if(mc.measureText(x).width>mw&&c){o.push(c);c=w}else c=x});if(c)o.push(c);return o};
+const tx=(s,a,w,z,c)=>ops.push({s,a,y,f:fn(w,z),c:c||'#111'});
+const line=(l,rt,w,z)=>{tx(l,'l',w,z);if(rt!=null)tx(rt,'r',w,z);y+=Math.round(z*LH)};
+const div=()=>{y+=4;ops.push({d:1,y});y+=10};
+tx(STORE,'c',700,20);y+=28;
+tx(new Date().toLocaleString('en-PH'),'c',400,12,'#555');y+=17;
+tx(pmode==='w'?'Wholesale prices (per pack/box)':'Retail prices (per piece)','c',600,12,'#555');y+=17;div();
+rows.forEach(({l,s})=>{if(s.k!=='ok')return;
+wrap(l.ref.n,fn(600,14),W-2*P).forEach(x=>{tx(x,'l',600,14);y+=19});
+line(l.qty+' × '+m(s.p),m(rnd(s.p*l.qty)),400,13);y+=4});
+div();line('TOTAL',m(t),700,18);y+=4;
+if(has){line('Received',m(r),400,14);const d=rnd(r-t);line(d>=0?'Change':'Short',m(Math.abs(d)),700,14)}
+y+=8;tx('Thank you!','c',600,14);y+=22;
+const cv=el('canvas'),cx=cv.getContext('2d');cv.width=W*2;cv.height=Math.ceil((y+P)*2);cx.scale(2,2);
+cx.fillStyle='#fff';cx.fillRect(0,0,W,y+P);cx.textBaseline='top';
+ops.forEach(o=>{if(o.d){cx.strokeStyle='#999';cx.lineWidth=1;cx.setLineDash([4,3]);cx.beginPath();cx.moveTo(P,o.y);cx.lineTo(W-P,o.y);cx.stroke();return}
+cx.font=o.f;cx.fillStyle=o.c;cx.textAlign=o.a==='r'?'right':o.a==='c'?'center':'left';cx.fillText(o.s,o.a==='r'?W-P:o.a==='c'?W/2:P,o.y)});
+return cv}
+async function saveReceipt(){ // call directly from the button's click (needs a user tap)
+try{await document.fonts.ready}catch(e){}
+const cv=receiptCanvas(),blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+if(!blob){toast('Couldn’t make the receipt');return}
+const d=new Date(),pad=n=>String(n).padStart(2,'0'),name='aiza-receipt-'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'-'+pad(d.getHours())+pad(d.getMinutes())+'.png',file=new File([blob],name,{type:'image/png'});
+if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}
+const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Receipt saved')}
 
 /* ---------- list ---------- */
 const price=(c,l,v)=>{const d=el('div','pr '+c),m=mon(v);d.append(el('small',0,l),el('b',m?'':'na',m||'—'));return d};
@@ -76,6 +193,9 @@ if(!out.length&&qw.length>1&&!al)return rank(qw,Math.floor(qw.length/2));
 out.sort((x,y)=>y[0]-x[0]);const r=out.map(x=>x[1]);r.top=out.length?out[0][0]/(qw.length||1):0;return r}
 /*END*/
 function draw(keep){
+paintTitle();
+document.body.classList.toggle('cm',role==='cashier');
+if(role==='cashier'){cashDraw();return}
 const q=$('q').value.trim().toLowerCase(),qw=words(q),L=$('list'),fr=document.createDocumentFragment();
 if(cat!=='All'&&!S.cats.includes(cat))cat='All';
 let found=(qw.length?(aiHits||rank(qw)):S.items).filter(i=>!missingOnly||missingPrice(i));
@@ -183,8 +303,9 @@ const v=ver,out={cats:S.cats,items:S.items.filter(i=>i.n)};busy=true;adm();
 try{await ghPut(c,out);last=sig(out);savedAt=Date.now();if(v===ver){dirty=false;st='Saved'}}
 catch(e){st=why(e);toast(st,6000)}
 busy=false;adm()}
-async function done(){clearTimeout(timer);if(dirty)await flush();if(dirty){toast('Not saved yet — '+st,6000);return}edit=false;st='';draw();adm();toast('Editing finished')}
-function adm(){const a=$('adm');a.replaceChildren();if(!edit)return;
+async function done(){clearTimeout(timer);if(dirty)await flush();if(dirty){toast('Not saved yet — '+st,6000);return}edit=false;role='guest';st='';draw();adm();toast('Editing finished')}
+function adm(){const a=$('adm');a.replaceChildren();
+if(!edit){if(role==='cashier'){const c=el('button','btn','Exit cashier');c.type='button';c.onclick=exitCashier;a.append(c)}return}
 a.append(el('span','st',st||'Edit mode'));
 const d=el('button','btn pri','Done'),s=el('button','btn','⚙');d.disabled=busy;d.onclick=done;
 s.title='GitHub settings';s.setAttribute('aria-label','GitHub settings');s.onclick=connect;const ai=el('button','btn','AI');ai.title='AI search helper';ai.onclick=aiDlg;a.append(d,ai,s)}
@@ -196,13 +317,13 @@ const n={repo:I.r.value.trim(),branch:I.b.value.trim()||'main',token:I.t.value.t
 if(!/^[^/\s]+\/[^/\s]+$/.test(n.repo))return 'Enter the repo as owner/repo.';
 if(!n.token)return 'Enter your GitHub token.';
 try{S=await ghGet(n)}catch(e){return 'Couldn’t connect ('+e.message+'). Check the repo, branch and token.'}
-localStorage.setItem(GK,JSON.stringify(n));edit=true;last=sig(S);draw();adm()})}
+localStorage.setItem(GK,JSON.stringify(n));asAdmin();edit=true;last=sig(S);draw();adm()})}
 function login(){
 dlg('Admin access',[{k:'p',l:'Secret key',type:'password'}],'Enter',async I=>{
 if(!await chk(I.p.value))return 'Incorrect secret key.';
 const c=cfgGet();if(!c){connect();return}
 try{S=await ghGet(c);last=sig(S);st=''}catch(e){const m=e.message;toast(m==='data.json'?'data.json on GitHub is not in the right format':why({message:m}),6000);if(m==='401'||m==='403'||m==='404')setTimeout(connect,50);return}
-edit=true;draw();adm()})}
+asAdmin();edit=true;draw();adm()})}
 
 /* ---------- AI helper (admin only; key stays in this browser) ---------- */
 const AIK='izaAI',aiKey=()=>{try{return localStorage.getItem(AIK)||''}catch(e){return ''}};
@@ -263,7 +384,7 @@ return null}
 const candBtn=(i,fn)=>{const b=el('button','cand');b.type='button';b.append(el('span','n',i.n),el('small',0,i.c+(i.t?' · '+i.t:'')));b.onclick=fn;return b};
 function pcard(i){const c=el('article','card'),t=el('div');t.append(el('div','n',i.n),el('div','nt',i.c+(i.t?' · '+i.t:'')));
 const p=el('div','pp');p.append(price('w','Wholesale',i.w),price('r','Retail',i.r));c.append(t,p);return c}
-function linkIt(i,code,done){const l=bcs(i);if(!l.some(x=>bc(x)===bc(code)))l.push(code);i.b=l;mark();draw(1);done(i,0,1)}
+function linkIt(i,code,done){sfx.beep();const l=bcs(i);if(!l.some(x=>bc(x)===bc(code)))l.push(code);i.b=l;mark();draw(1);done(i,0,1)}
 function picker(code,box,done){
 box.replaceChildren();const inp=el('input'),ls=el('div','scr');inp.type='search';inp.placeholder='Type the product name…';inp.autocomplete='off';inp.setAttribute('aria-label','Search products');
 inp.oninput=()=>{const t=words(inp.value);ls.replaceChildren();if(!t.length)return;
@@ -295,7 +416,8 @@ const wrap=el('div','scw'),vid=el('video'),msg=el('p','scm','Starting camera…'
 vid.setAttribute('playsinline','');vid.muted=true;wrap.append(vid);
 inp.type='text';inp.inputMode='numeric';inp.placeholder='Or type the barcode number';inp.autocomplete='off';inp.setAttribute('aria-label','Barcode number');
 go.type='button';cls.type='button';row.append(inp,go);sc.append(wrap,msg,row,out,cls);
-const found=raw=>{stopCam();const code=bc(raw);if(onCode){sc.close();onCode(code);return}lookup(code,out,msg,start)};
+const found=raw=>{stopCam();const code=bc(raw);if(onCode){sc.close();if(role!=='cashier')sfx.beep();onCode(code);return} // cashier: addCart makes the sound
+sfx[byCode(code)?'beep':'bad']();lookup(code,out,msg,start)};
 const typed=()=>{const c=bc(inp.value);if(!/^\d{6,14}$/.test(c)){toast('Enter the barcode number');return}found(c)};
 go.onclick=typed;inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();typed()}};
 cls.onclick=()=>sc.close();
@@ -314,12 +436,12 @@ setTimeout(loop,150)};
 loop();
 }catch(e){if(id===scanId)msg.textContent='Couldn’t start the camera. You can type the barcode number below.'}}
 start()}
-scn.onclick=()=>scan();
+scn.onclick=()=>role==='cashier'?scan(code=>{const it=byCode(code);it?addCart(it):(sfx.bad(),toast('Barcode not in the price list'))}):scan();
 
 /* ---------- load + refresh ---------- */
 function apply(d){if(!d||!Array.isArray(d.items)||!Array.isArray(d.cats)||edit||dirty||dg.open)return;
 const s=sig(d);if(s===last)return;if(Date.now()-savedAt<180000)return; // just saved: the live copy may still be the old one
-last=s;S=d;draw()}
+last=s;S=d;cart=cart.map(l=>({...l,ref:S.items.find(i=>i.c===l.ref.c&&i.n===l.ref.n)})).filter(l=>l.ref);draw()}
 async function boot(){
 if(!last){try{apply(await(await fetch('data.json',{cache:'no-cache'})).json())}catch(e){if(!last)$('list').replaceChildren(el('div','empty','Couldn’t load the price list. Please try refreshing the page.'))}}
 if(rp){try{const r=await fetch('https://api.github.com/repos/'+rp+'/contents/data.json',{cache:'no-store',headers:{Accept:'application/vnd.github.raw+json',...(etag?{'If-None-Match':etag}:{})}});
@@ -346,9 +468,19 @@ r.onerror=e=>{const m={'not-allowed':'Microphone access is blocked. Please allow
 r.onend=()=>{rec=null;mic.classList.remove('on');mic.setAttribute('aria-label','Search by voice');$('q').placeholder=PH};
 try{r.start()}catch(e){rec=null}}
 if(SR)mic.onclick=voice;else mic.hidden=true;
-let taps=0,tapT;
-$('ttl').onclick=()=>{if(edit||dg.open)return;taps++;clearTimeout(tapT);tapT=setTimeout(()=>taps=0,2000);if(taps>=10){taps=0;clearTimeout(tapT);login()}};
+/* Title: tap 10× → admin login. Cart icon: tap 3× (each tap clicks) → cashier mode. */
+let taps=0,tapT,ct=0,ctT;
+const ttl=$('ttl'),logo=$('logo');
+ttl.addEventListener('contextmenu',e=>e.preventDefault());
+ttl.onclick=()=>{if(edit||dg.open)return;taps++;clearTimeout(tapT);tapT=setTimeout(()=>taps=0,2000);if(taps>=10){taps=0;clearTimeout(tapT);login()}};
+logo.addEventListener('contextmenu',e=>e.preventDefault());
+logo.onclick=()=>{if(edit||dg.open||role==='cashier')return;clearTimeout(ctT);
+if(++ct>=3){ct=0;if(navigator.vibrate)try{navigator.vibrate(80)}catch(e){}sfx.unlock();setCashier(true);toast('Cashier mode');return}
+sfx.tap();ctT=setTimeout(()=>ct=0,1500)};
 setInterval(()=>{if(!edit&&!dg.open&&!document.hidden)boot()},60000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty){clearTimeout(timer);flush()}});
 addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+if(location.hash==='#cashier'||cashierOn()){role='cashier';try{localStorage.setItem(CK,'1')}catch(e){}}
+document.body.classList.toggle('cm',role==='cashier');
+paintTitle();adm();
 boot();
