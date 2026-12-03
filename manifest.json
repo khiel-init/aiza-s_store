@@ -1,10 +1,10 @@
 {
-  "id": "/iza-s_store/",
+  "id": "./",
   "name": "Aiza’s Store",
   "short_name": "Aiza’s Store",
   "description": "Wholesale and retail price list",
-  "start_url": "/iza-s_store/",
-  "scope": "/iza-s_store/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "theme_color": "#0e6b49",
