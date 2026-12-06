@@ -264,7 +264,7 @@ else{S.cats.push(n);cat=n}
 mark();draw();toast(old?'Category renamed':'Category added')})}
 
 /* ---------- admin: password + GitHub save ---------- */
-const PW={s:'b1f060423ed48d7bf40a5a6ac539469f',h:'562e229d5b2a608400f5d51c6f5a216a0458cb0616bb6a2cc26f1044330e05ce',n:200000};
+const PW={s:'2d2716519bb2631ff4db5b6881c9a98d',h:'292e293d23801c74ad092b95a2815fb74b79acb5901c95db304b1013595fc6e6',n:200000};
 const hx=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function chk(p){try{const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveBits']);
 const salt=new Uint8Array(PW.s.match(/../g).map(x=>parseInt(x,16)));
