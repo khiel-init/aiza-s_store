@@ -263,12 +263,7 @@ if(old){if(n===old)return;S.cats=S.cats.map(c=>c===old?n:c);S.items.forEach(i=>{
 else{S.cats.push(n);cat=n}
 mark();draw();toast(old?'Category renamed':'Category added')})}
 
-/* ---------- admin: password + GitHub save ---------- */
-const PW={s:'2d2716519bb2631ff4db5b6881c9a98d',h:'292e293d23801c74ad092b95a2815fb74b79acb5901c95db304b1013595fc6e6',n:200000};
-const hx=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
-async function chk(p){try{const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveBits']);
-const salt=new Uint8Array(PW.s.match(/../g).map(x=>parseInt(x,16)));
-return hx(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:PW.n},k,256))===PW.h}catch(e){return false}}
+/* ---------- admin: GitHub token is the key (no password in the code) + GitHub save ---------- */
 const cfgGet=()=>{try{return JSON.parse(localStorage.getItem(GK))}catch(e){return null}};
 const b64=s=>btoa(unescape(encodeURIComponent(s))),unb=s=>decodeURIComponent(escape(atob(s.replace(/\n/g,''))));
 const url=c=>'https://api.github.com/repos/'+c.repo+'/contents/data.json';
@@ -312,18 +307,20 @@ s.title='GitHub settings';s.setAttribute('aria-label','GitHub settings');s.oncli
 const rp=(()=>{const h=location.hostname;return h.endsWith('.github.io')?h.split('.')[0]+'/'+(location.pathname.split('/')[1]||h):''})();
 function connect(){const c=cfgGet()||{};
 dlg('Connect to GitHub',[{p:'You only need to do this once. The token is saved in this browser only, not on the website.'},
-{k:'r',l:'Repo',ph:'owner/repo',v:c.repo||rp},{k:'b',l:'Branch',ph:'main',v:c.branch||'main'},{k:'t',l:'GitHub token',type:'password'}],'Connect',async I=>{
+{k:'r',l:'Repo',ph:'owner/repo',v:c.repo||rp||'khiel-init/aiza-s_store'},{k:'b',l:'Branch',ph:'main',v:c.branch||'main'},{k:'t',l:'GitHub token',type:'password'}],'Connect',async I=>{
 const n={repo:I.r.value.trim(),branch:I.b.value.trim()||'main',token:I.t.value.trim()};
 if(!/^[^/\s]+\/[^/\s]+$/.test(n.repo))return 'Enter the repo as owner/repo.';
 if(!n.token)return 'Enter your GitHub token.';
 try{S=await ghGet(n)}catch(e){return 'Couldn’t connect ('+e.message+'). Check the repo, branch and token.'}
 localStorage.setItem(GK,JSON.stringify(n));asAdmin();edit=true;last=sig(S);draw();adm()})}
+// 10 taps on the title: if this browser already has a GitHub token, load the latest data and enter edit mode; otherwise ask for the token.
 function login(){
-dlg('Admin access',[{k:'p',l:'Secret key',type:'password'}],'Enter',async I=>{
-if(!await chk(I.p.value))return 'Incorrect secret key.';
-const c=cfgGet();if(!c){connect();return}
-try{S=await ghGet(c);last=sig(S);st=''}catch(e){const m=e.message;toast(m==='data.json'?'data.json on GitHub is not in the right format':why({message:m}),6000);if(m==='401'||m==='403'||m==='404')setTimeout(connect,50);return}
-asAdmin();edit=true;draw();adm()})}
+const c=cfgGet();
+if(!c||!c.token){connect();return}
+ghGet(c).then(d=>{S=d;last=sig(S);st='';asAdmin();edit=true;draw();adm()}).catch(e=>{
+const m=e.message;
+toast(m==='data.json'?'data.json on GitHub is not in the right format':why({message:m}),6000);
+if(m==='401'||m==='403'||m==='404')setTimeout(connect,50)})}
 
 /* ---------- AI helper (admin only; key stays in this browser) ---------- */
 const AIK='izaAI',aiKey=()=>{try{return localStorage.getItem(AIK)||''}catch(e){return ''}};
