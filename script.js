@@ -269,7 +269,7 @@ const b64=s=>btoa(unescape(encodeURIComponent(s))),unb=s=>decodeURIComponent(esc
 const url=c=>'https://api.github.com/repos/'+c.repo+'/contents/data.json';
 const hdr=c=>({Authorization:'Bearer '+c.token,Accept:'application/vnd.github+json'});
 async function ghGet(c){const r=await fetch(url(c)+'?ref='+encodeURIComponent(c.branch)+'&t='+Date.now(),{headers:hdr(c)});
-if(!r.ok)throw new Error(r.status);const j=await r.json();sha=j.sha;const d=JSON.parse(unb(j.content));
+if(!r.ok)throw new Error(r.status);const j=await r.json();sha=j.sha;let d;try{d=JSON.parse(unb(j.content))}catch(e){throw new Error('data.json')}
 if(!Array.isArray(d.cats)||!Array.isArray(d.items))throw new Error('data.json');base=norm(d);return d}
 const norm=d=>sig({cats:d.cats,items:d.items});
 async function ghPut(c,out,retry){
@@ -311,7 +311,7 @@ dlg('Connect to GitHub',[{p:'You only need to do this once. The token is saved i
 const n={repo:I.r.value.trim(),branch:I.b.value.trim()||'main',token:I.t.value.trim()};
 if(!/^[^/\s]+\/[^/\s]+$/.test(n.repo))return 'Enter the repo as owner/repo.';
 if(!n.token)return 'Enter your GitHub token.';
-try{S=await ghGet(n)}catch(e){return 'Couldn’t connect ('+e.message+'). Check the repo, branch and token.'}
+try{S=await ghGet(n)}catch(e){return e.message==='data.json'?'Connected, but data.json on GitHub is not valid JSON (leftover merge-conflict lines?). Fix the file on GitHub first.':'Couldn’t connect ('+e.message+'). Check the repo, branch and token.'}
 localStorage.setItem(GK,JSON.stringify(n));asAdmin();edit=true;last=sig(S);draw();adm()})}
 // 10 taps on the title: if this browser already has a GitHub token, load the latest data and enter edit mode; otherwise ask for the token.
 function login(){
@@ -448,13 +448,14 @@ let booting=false;
 async function boot(){
 if(booting)return;booting=true;
 try{
-if(!last)await loadFile(); // first paint from data.json (fast, works offline via the service worker)
+let fetched=false;
+if(!last){await loadFile();fetched=true} // first paint from data.json (fast, works offline via the service worker)
 let viaApi=false;
 if(rp){try{const {r,d}=await getJ('https://api.github.com/repos/'+rp+'/contents/data.json',{cache:'no-store',headers:{Accept:'application/vnd.github.raw+json',...(etag?{'If-None-Match':etag}:{})}});
 if(r.status===304)viaApi=true;
 else if(r.ok){viaApi=true;const t=r.headers.get('ETag');if(apply(d))etag=t} // only remember the ETag once the data was really applied, otherwise every later poll gets 304 and the list never updates
 }catch(e){}}
-if(!viaApi&&last)await loadFile(); // not on github.io, rate-limited or offline: fall back to the site's own data.json
+if(!viaApi&&!fetched&&last)await loadFile(); // not on github.io, rate-limited or offline: fall back to the site's own data.json
 if(!last)$('list').replaceChildren(el('div','empty','Couldn’t load the price list. Please try refreshing the page.'))
 }finally{booting=false}}
 let qt;$('q').oninput=()=>{aiHits=null;clearTimeout(qt);qt=setTimeout(()=>draw(1),100)};
