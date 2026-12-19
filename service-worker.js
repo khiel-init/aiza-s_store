@@ -1,11 +1,11 @@
 'use strict';
 /* Bump VERSION whenever you change the list of cached files or want to force-clear old caches. */
-const VERSION = 'v8';
+const VERSION = 'v9';
 const PREFIX = 'iza-store-';
-const PAGES = PREFIX + 'pages-' + VERSION;   // index.html, style.css, script.js, data.json, manifest
+const PAGES = PREFIX + 'pages-' + VERSION;   // index.html, style.css, script.js, manifest
 const ICONS = PREFIX + 'icons-' + VERSION;   // icons (cache-first)
 
-const PAGE_FILES = ['./', 'index.html', 'assets/css/style.css', 'assets/js/script.js', 'data.json', 'manifest.json'];
+const PAGE_FILES = ['./', 'index.html', 'assets/css/style.css', 'assets/js/script.js', 'manifest.json'];
 const ICON_FILES = [
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png',
   'assets/icons/icon-maskable-192.png', 'assets/icons/icon-maskable-512.png',

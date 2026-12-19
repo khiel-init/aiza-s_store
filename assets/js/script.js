@@ -23,6 +23,11 @@ const byCode=code=>S.items.find(i=>bcs(i).some(b=>bc(b)===bc(code)));
 const addCode=(inp,code)=>{const l=parseCodes(inp.value);if(!l.some(x=>bc(x)===bc(code)))l.push(code);inp.value=l.join(', ')};
 function toast(m,ms){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),ms||2200)}
 
+/* ---------- theme: Auto follows the phone; Light/Dark are remembered in this browser ---------- */
+const TK='aiza_theme',themeGet=()=>{try{const t=localStorage.getItem(TK);return t==='light'||t==='dark'?t:'auto'}catch(e){return 'auto'}};
+function themeSet(m){try{m==='auto'?localStorage.removeItem(TK):localStorage.setItem(TK,m)}catch(e){}
+m==='auto'?document.documentElement.removeAttribute('data-theme'):document.documentElement.setAttribute('data-theme',m)}
+
 /* ---------- sounds: synthesised with Web Audio (no files, works offline) ---------- */
 let AC=null;
 function ac(){try{if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;AC=new C()}if(AC.state==='suspended')AC.resume();return AC}catch(e){return null}}
@@ -217,7 +222,7 @@ else{const g=el('div','grid');its.forEach(i=>g.append(card(i)));s.append(g)}
 fr.append(s)});
 L.replaceChildren(fr);
 if(!any)L.append(el('div','empty',q?'No results for “'+$('q').value.trim()+'”. Try a different word.':missingOnly?'No products with missing prices.':'No products yet.'));
-if(!any&&q&&aiKey()){const ab=el('button','btn','Ask AI');ab.type='button';ab.onclick=()=>aiFind(q);L.lastChild.append(el('br'),ab)}
+if(!any&&q&&aiReady()){const ab=el('button','btn','Ask AI');ab.type='button';ab.onclick=()=>aiFind(q);L.lastChild.append(el('br'),ab)}
 const missingCount=S.items.filter(missingPrice).length;
 missingBtn.textContent='Missing price ('+missingCount+')';missingBtn.setAttribute('aria-pressed',String(missingOnly));
 if(keep)return;
@@ -269,7 +274,7 @@ const b64=s=>btoa(unescape(encodeURIComponent(s))),unb=s=>decodeURIComponent(esc
 const url=c=>'https://api.github.com/repos/'+c.repo+'/contents/data.json';
 const hdr=c=>({Authorization:'Bearer '+c.token,Accept:'application/vnd.github+json'});
 async function ghGet(c){const r=await fetch(url(c)+'?ref='+encodeURIComponent(c.branch)+'&t='+Date.now(),{headers:hdr(c)});
-if(!r.ok)throw new Error(r.status);const j=await r.json();sha=j.sha;const d=JSON.parse(unb(j.content));
+if(!r.ok)throw new Error(r.status);const j=await r.json();sha=j.sha;let d;try{d=JSON.parse(unb(j.content))}catch(e){throw new Error('data.json')}
 if(!Array.isArray(d.cats)||!Array.isArray(d.items))throw new Error('data.json');base=norm(d);return d}
 const norm=d=>sig({cats:d.cats,items:d.items});
 async function ghPut(c,out,retry){
@@ -284,66 +289,221 @@ if(norm(remote)!==base)throw new Error('conflict');
 sha=j.sha;return ghPut(c,out,1)}
 if(!r.ok)throw new Error(r.status);sha=(await r.json()).content.sha;base=norm(out)}
 const why=e=>{const m=e&&e.message;return m==='conflict'?'Changed on another device — reload to get the latest'
-:m==='401'?'GitHub token is invalid or expired — tap ⚙ and enter a new token'
-:m==='403'?'GitHub refused (no write permission or rate limit) — tap ⚙ and check the token'
-:m==='404'?'Repo/branch not found, or the token has no access to it — tap ⚙ and check'
+:m==='401'?'GitHub token expired or was removed — get a new token'
+:m==='403'?'GitHub refused (the token needs “Contents: Read and write”, or a rate limit was hit)'
+:m==='404'?'Repo/branch not found, or the token has no access to it'
 :m==='Failed to fetch'||m==='Load failed'||m==='NetworkError when attempting to fetch resource.'?'No internet — your change is not saved yet':'Couldn’t save ('+m+')'};
 const mark=()=>{dirty=true;ver++;st='Saving…';adm();clearTimeout(timer);timer=setTimeout(flush,600)};
 // Saves run one at a time; edits made during a save keep dirty=true and are saved right after.
 const flush=()=>q=q.then(run);
 async function run(){
 if(!dirty)return;const c=cfgGet();
-if(!c){st='Not connected to GitHub';adm();return}
+if(!c){lock('first');return}
 const v=ver,out={cats:S.cats,items:S.items.filter(i=>i.n)};busy=true;adm();
 try{await ghPut(c,out);last=sig(out);savedAt=Date.now();if(v===ver){dirty=false;st='Saved'}}
-catch(e){st=why(e);toast(st,6000)}
+catch(e){st=why(e);toast(st,6000);if(e.message==='401')lock('expired')}
 busy=false;adm()}
 async function done(){clearTimeout(timer);if(dirty)await flush();if(dirty){toast('Not saved yet — '+st,6000);return}edit=false;role='guest';st='';draw();adm();toast('Editing finished')}
 function adm(){const a=$('adm');a.replaceChildren();
 if(!edit){if(role==='cashier'){const c=el('button','btn','Exit cashier');c.type='button';c.onclick=exitCashier;a.append(c)}return}
 a.append(el('span','st',st||'Edit mode'));
-const d=el('button','btn pri','Done'),s=el('button','btn','⚙');d.disabled=busy;d.onclick=done;
-s.title='GitHub settings';s.setAttribute('aria-label','GitHub settings');s.onclick=connect;const ai=el('button','btn','AI');ai.title='AI search helper';ai.onclick=aiDlg;a.append(d,ai,s)}
+const d=el('button','btn pri','Done'),ai=el('button','btn','AI');d.type=ai.type='button';d.disabled=busy;d.onclick=done;
+ai.title='AI search helper';ai.onclick=aiDlg;a.append(d,ai)}
 const rp=(()=>{const h=location.hostname;return h.endsWith('.github.io')?h.split('.')[0]+'/'+(location.pathname.split('/')[1]||h):''})();
-function connect(){const c=cfgGet()||{};
-dlg('Connect to GitHub',[{p:'You only need to do this once. The token is saved in this browser only, not on the website.'},
-{k:'r',l:'Repo',ph:'owner/repo',v:c.repo||rp||'khiel-init/aiza-s_store'},{k:'b',l:'Branch',ph:'main',v:c.branch||'main'},{k:'t',l:'GitHub token',type:'password'}],'Connect',async I=>{
-const n={repo:I.r.value.trim(),branch:I.b.value.trim()||'main',token:I.t.value.trim()};
-if(!/^[^/\s]+\/[^/\s]+$/.test(n.repo))return 'Enter the repo as owner/repo.';
-if(!n.token)return 'Enter your GitHub token.';
-try{S=await ghGet(n)}catch(e){return 'Couldn’t connect ('+e.message+'). Check the repo, branch and token.'}
-localStorage.setItem(GK,JSON.stringify(n));asAdmin();edit=true;last=sig(S);draw();adm()})}
-// 10 taps on the title: if this browser already has a GitHub token, load the latest data and enter edit mode; otherwise ask for the token.
+// 10 taps on the title: load the latest data with the saved token and enter edit mode.
 function login(){
 const c=cfgGet();
-if(!c||!c.token){connect();return}
-ghGet(c).then(d=>{S=d;last=sig(S);st='';asAdmin();edit=true;draw();adm()}).catch(e=>{
+if(!c||!c.token){lock('first');return}
+ghGet(c).then(d=>{S=d;last=sig(S);cachePut(d);st='';asAdmin();edit=true;draw();adm()}).catch(e=>{
 const m=e.message;
-toast(m==='data.json'?'data.json on GitHub is not in the right format':why({message:m}),6000);
-if(m==='401'||m==='403'||m==='404')setTimeout(connect,50)})}
+if(m==='401'){lock('expired');return}
+toast(m==='data.json'?'data.json on GitHub is not in the right format':why({message:m}),6000)})}
 
-/* ---------- AI helper (admin only; key stays in this browser) ---------- */
-const AIK='izaAI',aiKey=()=>{try{return localStorage.getItem(AIK)||''}catch(e){return ''}};
-// A key starting with gsk_ is a free Groq key; anything else is treated as OpenAI. Both use the same chat format.
-const aiCfg=()=>aiKey().startsWith('gsk_')?{u:'https://api.groq.com/openai/v1/chat/completions',m:'llama-3.3-70b-versatile',n:'Groq'}:{u:'https://api.openai.com/v1/chat/completions',m:'gpt-4o-mini',n:'OpenAI'};
-async function aiAsk(sys,user,tries=3){const c=aiCfg();
-const r=await fetch(c.u,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+aiKey()},body:JSON.stringify({model:c.m,temperature:0,response_format:{type:'json_object'},messages:[{role:'system',content:sys},{role:'user',content:user}]})});
-if(r.status===429&&tries>1){await new Promise(x=>setTimeout(x,Math.min(30,+r.headers.get('retry-after')||15)*1000));return aiAsk(sys,user,tries-1)}
-if(!r.ok)throw new Error(r.status===401?'invalid '+c.n+' API key':r.status===429?'limit reached, try again in a minute':'HTTP '+r.status);
-return JSON.parse((await r.json()).choices[0].message.content)}
+/* ---------- access gate: nothing is shown until a GitHub token works ---------- */
+const gate=$('gate'),gf=$('gf'),gm=$('gerr'),CACHE='aiza_cache_v1',DEFREPO=rp||'khiel-init/aiza-s_store';
+const locked=()=>document.body.classList.contains('locked');
+// Last good copy of data.json: the app opens instantly from it and keeps working offline. Removed on sign out.
+const cacheGet=()=>{try{const d=JSON.parse(localStorage.getItem(CACHE));return d&&Array.isArray(d.cats)&&Array.isArray(d.items)?d:null}catch(e){return null}};
+const cachePut=d=>{try{localStorage.setItem(CACHE,JSON.stringify(d))}catch(e){}};
+// "Get new token" opens GitHub's token form already filled in (name, owner, 1 year, Contents: read and write). The repo itself still has to be picked there.
+function tokenLink(repo){
+const p={name:'Aiza Store price list',description:'Read and update the Aiza’s Store price list ('+repo+')',expires_in:'365',contents:'write'},o=repo.split('/')[0].trim();
+if(o)p.target_name=o;
+return 'https://github.com/settings/personal-access-tokens/new?'+new URLSearchParams(p)}
+const GMSG={
+expired:'Your GitHub token expired or was removed. Tap “Get new token”, then paste the new one below.',
+denied:'GitHub didn’t accept this token for that repo. Check the repo name and branch, and that the token can read the repo’s Contents.',
+badjson:'Connected, but data.json on GitHub is not valid JSON (leftover merge-conflict lines?). Fix the file on GitHub first.',
+offline:'No internet connection. Connect once to load the price list; after that it also opens offline.'};
+const gerr=m=>{gm.textContent=m||'';gm.hidden=!m};
+const paintGate=()=>{const r=$('grepo').value.trim();$('gnew').href=tokenLink(r);$('gname').textContent=r.split('/')[1]||'your repo'};
+function lock(why){
+if(dg.open)dg.close();if($('sc').open)$('sc').close();
+const c=cfgGet()||{};
+document.documentElement.classList.remove('hk');document.body.classList.add('locked');gate.hidden=false;gate.classList.remove('wait');gate.dataset.why=why||'';
+$('grepo').value=c.repo||DEFREPO;$('gbranch').value=c.branch||'main';$('gtok').value='';$('gtok').type='password';$('gshow').textContent='Show';
+gerr(GMSG[why]||'');paintGate();window.scrollTo(0,0)}
+function unlock(d){
+if(d&&!edit&&!dirty){S=d;last=sig(d);cachePut(d)} // never replace what is being edited
+document.body.classList.remove('locked');gate.hidden=true;gate.classList.remove('wait');gerr('');
+paintTitle();draw();adm();
+if(dirty)flush()} // unsaved edits from before the token expired are saved now
+// Reads data.json with the saved token. The ETag lets GitHub answer "unchanged" (304), which is free and fast.
+async function ghRead(c,tag){
+let g;
+try{g=await getJ(url(c)+'?ref='+encodeURIComponent(c.branch),{cache:'no-store',headers:{Authorization:'Bearer '+c.token,Accept:'application/vnd.github.raw+json',...(tag?{'If-None-Match':tag}:{})}})}
+catch(e){if(e.name==='SyntaxError')throw new Error('data.json');throw e}
+const {r,d}=g;
+if(r.status===304)return{same:true};
+if(!r.ok)throw new Error(r.status);
+if(!d||!Array.isArray(d.cats)||!Array.isArray(d.items))throw new Error('data.json');
+return{d,t:r.headers.get('ETag')}}
+const gateWhy=e=>{const m=e.message;
+return m==='401'?GMSG.expired:m==='403'||m==='404'?GMSG.denied:m==='data.json'?GMSG.badjson
+:e.name==='AbortError'||e.name==='TypeError'?'Couldn’t reach GitHub. Check your internet connection and try again.':'Couldn’t connect ('+m+').'};
+$('grepo').oninput=paintGate;
+$('gshow').onclick=()=>{const t=$('gtok'),hide=t.type==='password';t.type=hide?'text':'password';$('gshow').textContent=hide?'Hide':'Show'};
+gf.onsubmit=async e=>{e.preventDefault();
+const saved=cfgGet()||{},n={repo:$('grepo').value.trim(),branch:$('gbranch').value.trim()||'main',token:$('gtok').value.trim()};
+if(!n.token&&saved.token&&saved.repo===n.repo)n.token=saved.token; // "Try again" after being offline: reuse the saved token
+if(!/^[^/\s]+\/[^/\s]+$/.test(n.repo)){gerr('Enter the repo as owner/repo, for example khiel-init/aiza-s_store.');return}
+if(!n.token){gerr('Paste your GitHub token first. Tap “Get new token” if you don’t have one.');return}
+const go=$('gok');go.disabled=true;go.textContent='Checking…';gerr('');
+try{const g=await ghRead(n);localStorage.setItem(GK,JSON.stringify(n));etag=null;unlock(g.d)}
+catch(err){gerr(gateWhy(err))}
+finally{go.disabled=false;go.textContent='Connect'}};
+function signOut(){
+if(dirty){toast('Finish saving your changes first');return}
+dlg('Sign out?',[{p:'The price list will be hidden on this phone until you connect again. Your AI keys stay saved.'}],'Sign out',()=>{
+try{localStorage.removeItem(GK);localStorage.removeItem(CACHE)}catch(e){}
+edit=false;role='guest';cart=[];S={cats:[],items:[]};last='';etag=null;lock('first')},1)}
+
+/* ---------- AI helper: any one key is enough; if it is busy or fails, the next one is used. Keys stay in this browser ---------- */
+const AIS='aiza_ai_v2';
+// Order = the order they are tried. m = default model; pre = how to re-pick a model if m was retired (see docs/research).
+const AI=[
+{id:'groq',n:'Groq',free:1,base:'https://api.groq.com/openai/v1',m:'openai/gpt-oss-20b',pre:[/gpt-oss-20b/,/gpt-oss-120b/],json:1,get:'https://console.groq.com/keys',ph:'gsk_…'},
+{id:'gemini',n:'Google Gemini',free:1,base:'https://generativelanguage.googleapis.com/v1beta/openai',m:'gemini-2.5-flash-lite',pre:[/flash-lite/,/flash/],json:1,get:'https://aistudio.google.com/apikey',ph:'AIza…'},
+{id:'cerebras',n:'Cerebras',free:1,base:'https://api.cerebras.ai/v1',m:'gpt-oss-120b',pre:[/gpt-oss/,/llama/],json:1,get:'https://cloud.cerebras.ai',ph:'csk-…'},
+{id:'openrouter',n:'OpenRouter',free:1,base:'https://openrouter.ai/api/v1',m:'openrouter/free',get:'https://openrouter.ai/settings/keys',ph:'sk-or-…'},
+{id:'mistral',n:'Mistral',free:1,base:'https://api.mistral.ai/v1',m:'mistral-small-latest',pre:[/mistral-small/,/ministral/],json:1,get:'https://console.mistral.ai/api-keys',ph:'Paste your key'},
+{id:'openai',n:'OpenAI',base:'https://api.openai.com/v1',m:'gpt-5.4-nano',pre:[/^gpt-[\d.]+-nano$/,/^gpt-[\d.]+-mini$/],json:1,get:'https://platform.openai.com/api-keys',ph:'sk-…'},
+{id:'claude',n:'Claude (Anthropic)',base:'https://api.anthropic.com/v1',m:'claude-haiku-5-5',pre:[/haiku/],claude:1,get:'https://console.anthropic.com/settings/keys',ph:'sk-ant-…'}];
+const aiGet=()=>{let o=null;try{o=JSON.parse(localStorage.getItem(AIS))}catch(e){}o=o&&typeof o==='object'?o:{};return{k:o.k||{},m:o.m||{},h:o.h||{}}}; // k = keys, m = model typed by the person, h = model found automatically
+const aiPut=o=>{try{localStorage.setItem(AIS,JSON.stringify(o))}catch(e){}};
+(()=>{try{const old=localStorage.getItem('izaAI');if(!old)return;const o=aiGet(),id=/^gsk_/.test(old)?'groq':/^sk-or-/.test(old)?'openrouter':/^sk-ant-/.test(old)?'claude':/^AIza/.test(old)?'gemini':/^csk-/.test(old)?'cerebras':'openai';
+if(!o.k[id])o.k[id]=old;aiPut(o);localStorage.removeItem('izaAI')}catch(e){}})(); // the old single key moves over once
+const aiList=()=>{const o=aiGet();return AI.filter(p=>String(o.k[p.id]||'').trim())};
+const aiReady=()=>aiList().length>0;
+const aiModel=p=>{const o=aiGet();return String(o.m[p.id]||o.h[p.id]||p.m).trim()};
+const aiHdr=(p,k)=>p.claude?{'x-api-key':k,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}:{Authorization:'Bearer '+k};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const aiCool={},aiBad={}; // provider id → busy until (ms) / the key that was rejected (this visit only)
+const errText=j=>{const e=j&&(j.error||(Array.isArray(j)&&j[0]&&j[0].error));return e?String(e.message||e):''};
+const jsonOf=s=>{s=String(s||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
+try{return JSON.parse(s)}catch(e){const a=s.indexOf('{'),b=s.lastIndexOf('}');if(a>=0&&b>a)return JSON.parse(s.slice(a,b+1));throw new Error('the answer was not JSON')}};
+const AIX=/tts|image|live|audio|embed|vision|moderat|whisper|guard|transcri|realtime|search|rerank|ocr/i;
+// One request to one provider → the parsed JSON answer.
+async function aiCall(p,k,model,sys,user,json){
+const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),30000);
+try{
+const body=p.claude?{model,max_tokens:2000,system:sys,messages:[{role:'user',content:user}]}
+:{model,messages:[{role:'system',content:sys},{role:'user',content:user}],...(json?{response_format:{type:'json_object'}}:{})};
+const r=await fetch(p.base+(p.claude?'/messages':'/chat/completions'),{method:'POST',headers:{'Content-Type':'application/json',...aiHdr(p,k)},body:JSON.stringify(body),signal:ctl.signal});
+if(!r.ok){let j=null;try{j=await r.json()}catch(e){}const e=new Error(errText(j)||'HTTP '+r.status);e.status=r.status;e.retry=+r.headers.get('retry-after')||0;throw e}
+const j=await r.json();
+return jsonOf(p.claude?(j.content||[]).map(c=>c.text||'').join(''):j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)
+}finally{clearTimeout(t)}}
+// Model retired or renamed? Ask the provider what it has now and take the newest match.
+async function aiHeal(p,k){
+try{const r=await fetch(p.base+'/models',{headers:aiHdr(p,k)});if(!r.ok)return null;
+const j=await r.json(),ids=(j.data||j.models||[]).map(m=>String(m.id||m.name||'').replace(/^models\//,'')).filter(x=>x&&!AIX.test(x));
+for(const re of p.pre){const m=ids.filter(x=>re.test(x)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))[0];if(m)return m}}catch(e){}
+return null}
+const aiWhy=e=>e.name==='AbortError'?'took too long':e.status===429?'busy right now':aiKeyErr(e)?'key rejected':e.status===402?'no credit left':e.name==='TypeError'?'can’t reach it (offline, or blocked by the browser)':e.message;
+const aiKeyErr=e=>e.status===401||e.status===403||/api key/i.test(e.message);
+// A single provider, with its own repairs: no JSON mode → ask in plain text; unknown model → pick a current one.
+async function aiTry(p,sys,user){
+const k=String(aiGet().k[p.id]).trim();let json=!!p.json,mdl=aiModel(p),healed=false;
+try{
+for(let n=0;n<3;n++){
+try{return await aiCall(p,k,mdl,sys,user,json)}
+catch(e){
+if(e.status===429||aiKeyErr(e))throw e;
+if(e.status===400&&json){json=false;continue}
+if((e.status===400||e.status===404)&&!healed&&p.pre){healed=true;const m=await aiHeal(p,k);if(m&&m!==mdl){mdl=m;const o=aiGet();o.h[p.id]=m;aiPut(o);continue}}
+throw e}}
+throw new Error('no answer')
+}catch(e){
+if(e.status===429)aiCool[p.id]=Date.now()+Math.min(60,e.retry||20)*1000;
+if(aiKeyErr(e))aiBad[p.id]=k;
+throw new Error(aiWhy(e))}}
+// Tries every provider that has a key (in table order). If they are all just busy, waits a little and goes around once more.
+async function aiAsk(sys,user){
+const all=aiList();if(!all.length)throw new Error('Add an AI key in Settings first.');
+let fails=[];
+for(let round=0;round<2;round++){
+fails=[];
+for(const p of all){
+if((aiCool[p.id]||0)>Date.now()){fails.push(p.n+': busy right now');continue}
+if(aiBad[p.id]===String(aiGet().k[p.id]).trim()){fails.push(p.n+': key rejected');continue}
+try{return await aiTry(p,sys,user)}catch(e){fails.push(p.n+': '+e.message)}}
+const wait=Math.min(...all.map(p=>(aiCool[p.id]||0)-Date.now()).filter(x=>x>0));
+if(round||!(wait<=40000))break; // nobody is just rate-limited for a short while: give up
+await sleep(wait+300)}
+throw new Error(fails.join(' · '))}
 async function aiFind(q){toast('Asking AI…');try{const j=await aiAsk('You match a customer search to products in a Philippine sari-sari store price list. Customers use English, Tagalog, Taglish or misspellings. Return JSON {"ids":[up to 8 item numbers, best first]}; use [] if nothing fits.','Search: '+q+'\n'+S.items.map((i,n)=>n+'|'+i.n+'|'+i.c+(i.a?'|'+i.a:'')).join('\n'));
-aiHits=(j.ids||[]).map(n=>S.items[n]).filter(Boolean);if(!aiHits.length){aiHits=null;toast('AI found nothing')}draw(1)}catch(e){toast('AI error: '+e.message)}}
-function aiDlg(){dlg('AI search helper',[{p:'Paste your API key (OpenAI, or a free Groq key that starts with gsk_). It is saved only in this browser, never in the repo or on the website. AI then writes search keywords (English, Tagalog, spellings) for products that have none, so everyone’s search gets smarter. Tap Done afterwards to publish.'},
-{k:'k',l:'API key',type:'password',ph:aiKey()?'Saved — leave empty to reuse':'sk-… or gsk_…'}],'Generate keywords',async I=>{
-const v=I.k.value.trim();if(v)localStorage.setItem(AIK,v);if(!aiKey())return 'Paste your API key first.';
-const todo=S.items.filter(i=>!i.a);if(!todo.length)return 'All products already have keywords.';
+aiHits=(j.ids||[]).map(n=>S.items[n]).filter(Boolean);if(!aiHits.length){aiHits=null;toast('AI found nothing')}draw(1)}catch(e){toast('AI error: '+e.message,5000)}}
+function aiDlg(){
+const L=aiList();
+if(!L.length){dlg('AI search helper',[{p:'No AI key yet. Add any one in Settings (Groq, Google Gemini, Cerebras and OpenRouter have free plans). AI then writes search keywords for your products, so everyone’s search gets smarter.'}],'Open settings',()=>{settings()});return}
+const todo=S.items.filter(i=>!i.a);
+dlg('AI search helper',[{p:todo.length?todo.length+' of '+S.items.length+' products have no search keywords yet. AI will write them (English, Tagalog, spellings), trying '+L.map(p=>p.n).join(', then ')+'. Tap Done afterwards to publish.':'All products already have search keywords.'}],'Generate keywords',async()=>{
+if(!todo.length)return 'All products already have keywords.';
 let n=0,err='';
-try{for(let p=0;p<todo.length;p+=25){if(p&&aiCfg().n==='Groq')await new Promise(r=>setTimeout(r,9000));const b=todo.slice(p,p+25);toast('AI keywords '+Math.min(p+25,todo.length)+'/'+todo.length);
+try{for(let p=0;p<todo.length;p+=25){const b=todo.slice(p,p+25);toast('AI keywords '+Math.min(p+25,todo.length)+'/'+todo.length,4000);
 const j=await aiAsk('For each numbered product from a Philippine sari-sari store price list, give 3-8 lowercase search keywords customers might type: English and Tagalog names, product type, common misspellings. No prices, no repeating the full name. Return JSON {"items":{"<number>":"keywords"}}.',b.map((i,k)=>k+'|'+i.n+'|'+i.c).join('\n'));
 b.forEach((i,k)=>{const w=String(j.items&&j.items[k]||'').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').replace(/\s+/g,' ').trim().slice(0,120);if(w){i.a=w;n++}})}}catch(e){err=e.message}
 if(n){mark();draw()}
 if(err)return 'AI error: '+err+(n?' ('+n+' products done so far)':'');
 toast(n+' products got keywords. Tap Done to publish.')})}
+
+/* ---------- settings: light/dark, AI keys, GitHub sign out ---------- */
+function provCard(p){
+const o=aiGet(),d=el('details','ap'),sm=el('summary'),ok=el('span','tg ok','Saved'),b=el('div','apb'),
+kl=el('label',0,'API key'),kr=el('div','brow'),ki=el('input'),ks=el('button','btn','Show'),
+ml=el('label',0,'Model (optional)'),mi=el('input'),res=el('div','ares'),ar=el('div','apa'),
+tb=el('button','btn','Test'),gk=el('a','btn','Get key'),rm=el('button','btn','Remove');
+sm.append(el('span','apn',p.n),el('span','tg',p.free?'Free plan':'Paid'),ok);
+ki.type='password';ki.value=o.k[p.id]||'';ki.placeholder=p.ph;ki.setAttribute('aria-label',p.n+' API key');
+mi.type='text';mi.value=o.m[p.id]||'';mi.placeholder=p.m;mi.setAttribute('aria-label',p.n+' model');
+[ki,mi].forEach(i=>{i.autocomplete='off';i.autocapitalize='none';i.spellcheck=false});
+ks.type=tb.type=rm.type='button';gk.href=p.get;gk.target='_blank';gk.rel='noopener noreferrer';
+const paint=()=>{ok.hidden=!ki.value.trim();rm.hidden=!ki.value.trim()&&!mi.value.trim()};
+const save=()=>{const s=aiGet(),v=ki.value.trim(),m=mi.value.trim();v?s.k[p.id]=v:delete s.k[p.id];m?s.m[p.id]=m:delete s.m[p.id];delete s.h[p.id];aiPut(s);delete aiBad[p.id];delete aiCool[p.id];paint()}; // saves as you type
+ki.oninput=mi.oninput=()=>{save();res.textContent='';res.className='ares'};
+ks.onclick=()=>{const hide=ki.type==='password';ki.type=hide?'text':'password';ks.textContent=hide?'Hide':'Show'};
+rm.onclick=()=>{ki.value=mi.value='';save();res.textContent='Removed';res.className='ares'};
+tb.onclick=async()=>{
+if(!ki.value.trim()){res.textContent='Paste a key first.';res.className='ares bad';return}
+save();tb.disabled=true;res.textContent='Testing…';res.className='ares';
+try{await aiTry(p,'Reply with JSON only.','Return JSON {"ok":true}');res.textContent='Works — model '+aiModel(p);res.className='ares good'}
+catch(e){res.textContent='Failed: '+e.message;res.className='ares bad'}
+tb.disabled=false};
+kl.append(kr);kr.append(ki,ks);ml.append(mi);ar.append(tb,gk,rm);b.append(kl,ml,res,ar);d.append(sm,b);paint();
+d.open=!aiReady()&&p===AI[0];return d}
+function settings(){
+if(dg.open)dg.close();dg.replaceChildren();
+const w=el('div','set'),seg=el('div','seg'),paint=()=>[...seg.children].forEach(b=>{const on=b.dataset.m===themeGet();b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on))});
+[['light','Light'],['dark','Dark'],['auto','Auto']].forEach(([m,t])=>{const b=el('button','sg',t);b.type='button';b.dataset.m=m;b.onclick=()=>{themeSet(m);paint()};seg.append(b)});paint();
+w.append(el('h3',0,'Settings'),el('h4',0,'Appearance'),seg,el('p','hint','Auto follows your phone’s light/dark setting.'));
+w.append(el('h4',0,'AI search helper'),el('p',0,'Add any one key — more is better. If one is busy or doesn’t work, the next one is used automatically. Keys stay in this browser only, never on the website or GitHub.'));
+AI.forEach(p=>w.append(provCard(p)));
+const c=cfgGet();
+w.append(el('h4',0,'GitHub'),el('p',0,c?'Connected to '+c.repo+' ('+c.branch+').':'Not connected.'));
+if(c){const so=el('button','btn warn','Sign out');so.type='button';so.onclick=signOut;w.append(so)}
+const row=el('div','btns'),dn=el('button','btn pri','Done');dn.type='button';dn.onclick=()=>dg.close();row.append(dn);w.append(row);
+dg.append(w);dg.showModal()}
 
 /* ---------- barcode scan ---------- */
 const sc=$('sc'),scn=$('scn'),FMT=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
@@ -436,13 +596,39 @@ start()}
 scn.onclick=()=>role==='cashier'?scan(code=>{const it=byCode(code);it?addCart(it):(sfx.bad(),toast('Barcode not in the price list'))}):scan();
 
 /* ---------- load + refresh ---------- */
-function apply(d){if(!d||!Array.isArray(d.items)||!Array.isArray(d.cats)||edit||dirty||dg.open)return;
-const s=sig(d);if(s===last)return;if(Date.now()-savedAt<180000)return; // just saved: the live copy may still be the old one
-last=s;S=d;cart=cart.map(l=>({...l,ref:S.items.find(i=>i.c===l.ref.c&&i.n===l.ref.n)})).filter(l=>l.ref);draw()}
-async function boot(){
-if(!last){try{apply(await(await fetch('data.json',{cache:'no-cache'})).json())}catch(e){if(!last)$('list').replaceChildren(el('div','empty','Couldn’t load the price list. Please try refreshing the page.'))}}
-if(rp){try{const r=await fetch('https://api.github.com/repos/'+rp+'/contents/data.json',{cache:'no-store',headers:{Accept:'application/vnd.github.raw+json',...(etag?{'If-None-Match':etag}:{})}});
-if(r.ok){etag=r.headers.get('ETag');apply(await r.json())}}catch(e){}}}
+function apply(d){if(!d||!Array.isArray(d.items)||!Array.isArray(d.cats))return false;
+if(edit||dirty||dg.open)return false; // busy: caller must retry later (don't remember this version yet)
+const s=sig(d);if(s===last)return true;if(Date.now()-savedAt<180000)return false; // just saved: the live copy may still be the old one
+last=s;S=d;cart=cart.map(l=>({...l,ref:S.items.find(i=>i.c===l.ref.c&&i.n===l.ref.n)})).filter(l=>l.ref);draw();return true}
+// fetch + parse with a timeout, so a stalled connection can never freeze the refresh loop (booting stays true until this settles)
+async function getJ(u,o){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),15000);
+try{const r=await fetch(u,{...o,signal:ac.signal});return{r,d:r.ok?await r.json():null}}finally{clearTimeout(t)}}
+let booting=false;
+// Refresh from GitHub with the saved token. first=true is the very first load (the gate is still up).
+async function boot(first){
+if(booting||(locked()&&!first))return;booting=true;
+try{
+const c=cfgGet();
+if(!c||!c.token){lock('first');return}
+const g=await ghRead(c,last&&etag?etag:null);
+if(g.same){if(locked())unlock();return}
+if(locked())unlock(g.d);else if(!apply(g.d))return; // busy (editing / just saved): don't remember this version, try again later
+etag=g.t;cachePut(g.d)
+}catch(e){
+const m=e.message;
+if(m==='401')lock('expired'); // token expired or removed → back to the gate
+else if(locked()){ // the very first load failed
+if(m==='data.json')lock('badjson');
+else if(m==='403'||m==='404')lock('denied');
+else{const cd=cacheGet();if(cd){unlock(cd);toast('Offline — showing the last saved prices',4000)}else lock('offline')}}
+}finally{booting=false}}
+// First thing that runs: no token → gate. Token + saved copy → open at once and refresh in the background.
+function start(){
+const c=cfgGet();
+if(!c||!c.token){lock('first');return}
+const cd=cacheGet();
+if(cd)unlock(cd);else{gate.classList.add('wait');document.documentElement.classList.remove('hk')} // no saved copy yet: "Opening…" until GitHub answers
+boot(true)}
 let qt;$('q').oninput=()=>{aiHits=null;clearTimeout(qt);qt=setTimeout(()=>draw(1),100)};
 
 /* ---------- voice search ---------- */
@@ -474,10 +660,13 @@ logo.addEventListener('contextmenu',e=>e.preventDefault());
 logo.onclick=()=>{if(edit||dg.open||role==='cashier')return;clearTimeout(ctT);
 if(++ct>=3){ct=0;if(navigator.vibrate)try{navigator.vibrate(80)}catch(e){}sfx.unlock();setCashier(true);toast('Cashier mode');return}
 sfx.tap();ctT=setTimeout(()=>ct=0,1500)};
-setInterval(()=>{if(!edit&&!dg.open&&!document.hidden)boot()},60000);
+setInterval(()=>{if(!edit&&!dg.open&&!document.hidden&&!locked())boot()},60000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty){clearTimeout(timer);flush()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!edit&&!locked())boot()}); // coming back to the app: refresh right away
+addEventListener('online',()=>{if(locked()){if(gate.dataset.why==='offline')boot(true)}else if(!edit)boot()});
 addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 if(location.hash==='#cashier'||cashierOn()){role='cashier';try{localStorage.setItem(CK,'1')}catch(e){}}
 document.body.classList.toggle('cm',role==='cashier');
 paintTitle();adm();
-boot();
+$('setBtn').onclick=settings;
+start();
