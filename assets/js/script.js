@@ -71,11 +71,10 @@ const modeSet=m=>{try{localStorage.setItem(MK,m);localStorage.removeItem(CK)}cat
 let entering=false;
 const curMode=()=>edit?'edit':role==='cashier'?'cashier':'list';
 const modeName=()=>edit?'Edit':role==='cashier'?'Cashier':'Price List';
-function paintTitle(){const t=$('ttl'),m=modeName(),b=el('button','role',entering?'Opening Edit…':m);b.type='button';b.dataset.m=curMode();b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-label','Mode: '+m+'. Change mode');t.textContent=STORE;t.append(b);document.title=m+' · '+STORE}
+function paintTitle(){const t=$('ttl'),m=modeName(),b=el('span','role',entering?'Loading…':m);b.dataset.m=curMode();t.textContent=STORE;t.append(b);document.title=m+' · '+STORE}
 function setCashier(on){role=on?'cashier':'guest';modeSet(on?'cashier':'list');
 if(!on){cart=[];pmode='r';recv='';try{if(location.hash==='#cashier')history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
 paintTitle();draw();adm()}
-function exitCashier(){if(!cart.length){setCashier(false);return}dlg('Exit cashier?',[{p:'The cart will be emptied.'}],'Exit',()=>{setCashier(false)},1)}
 const asAdmin=()=>{role='admin';cart=[];pmode='r';recv='';modeSet('edit')};
 const rnd=n=>Math.round(n*100)/100;
 // Price state of an item in the current mode: ok (one price), none (missing/unreadable) or pick (e.g. "10/25": cashier must choose one).
@@ -233,7 +232,7 @@ if(keep)return;
 const cf=document.createDocumentFragment();
 ['All',...S.cats].forEach(c=>{const b=el('button','chip'+(c===cat?' on':''),c);b.onclick=()=>{cat=c;draw();const o=document.querySelector('.chip.on');if(o)o.scrollIntoView({inline:'center',block:'nearest'})};cf.append(b)});
 $('chips').setAttribute('aria-label','Categories');
-$('chips').replaceChildren(cf);
+$('chips').replaceChildren(missingBtn,cf);
 $('sub').textContent=S.items.length?S.items.length+' products in '+S.cats.length+' categories':'Wholesale and retail prices';
 const tl=$('tools');tl.replaceChildren();tl.hidden=!edit;
 if(edit){const a=el('button','btn pri','+ Add product'),b=el('button','btn','+ Add category');
@@ -309,8 +308,8 @@ catch(e){st=why(e);toast(st,6000);if(e.message==='401')lock('expired')}
 busy=false;adm()}
 async function done(){clearTimeout(timer);if(dirty)await flush();if(dirty){toast('Not saved yet — '+st,6000);return}edit=false;role='guest';st='';modeSet('list');draw();adm();toast('Editing finished')}
 function adm(){const a=$('adm');a.replaceChildren();
-if(!edit){if(role==='cashier'){const c=el('button','btn','Exit cashier');c.type='button';c.onclick=exitCashier;a.append(c)}return}
-a.append(el('span','st',st||'Edit mode'));
+if(!edit)return;
+a.append(el('span','st',st));
 const d=el('button','btn pri','Done'),ai=el('button','btn','AI');d.type=ai.type='button';d.disabled=busy;d.onclick=done;
 ai.title='AI search helper';ai.onclick=aiDlg;a.append(d,ai)}
 const rp=(()=>{const h=location.hostname;return h.endsWith('.github.io')?h.split('.')[0]+'/'+(location.pathname.split('/')[1]||h):''})();
@@ -660,8 +659,8 @@ r.onerror=e=>{const m={'not-allowed':'Microphone access is blocked. Please allow
 r.onend=()=>{rec=null;mic.classList.remove('on');mic.setAttribute('aria-label','Search by voice');$('q').placeholder=PH};
 try{r.start()}catch(e){rec=null}}
 if(SR)mic.onclick=voice;else mic.hidden=true;
-/* Cart icon or title → choose Price List, Cashier or Edit. */
-const ttl=$('ttl'),logo=$('logo'),md=$('md');
+/* Cart icon → choose Price List, Cashier or Edit. */
+const logo=$('logo'),md=$('md');
 function openModes(){if(dg.open||md.open)return;md.querySelectorAll('[data-m]').forEach(x=>x.setAttribute('aria-current',String(x.dataset.m===curMode())));md.showModal()}
 function setMode(m){
 if(md.open)md.close();
@@ -669,7 +668,7 @@ const go=()=>{if(m==='cashier'){sfx.unlock();setCashier(true)}else{modeSet(m);pa
 if(edit){if(m!=='edit')done().then(()=>{if(!edit&&m==='cashier')go()});return} // done() saves first
 if(role==='cashier'){if(m==='cashier')return;const leave=()=>{setCashier(false);go()};cart.length?dlg('Exit cashier?',[{p:'The cart will be emptied.'}],'Exit',leave,1):leave();return}
 go()}
-logo.onclick=ttl.onclick=openModes;
+logo.onclick=openModes;
 md.onclick=e=>{if(e.target===md||e.target.closest('.mx')){md.close();return}const o=e.target.closest('[data-m]');if(o)setMode(o.dataset.m)};
 setInterval(()=>{if(!edit&&!dg.open&&!document.hidden&&!locked())boot()},60000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty){clearTimeout(timer);flush()}});
