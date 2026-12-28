@@ -64,15 +64,19 @@ dg.onclick=e=>{if(e.target===dg)dg.close()};
 const confirmDlg=(m,fn)=>dlg('Are you sure?',[{p:m}],'Delete',()=>{fn()},1);
 
 /* ---------- cashier mode: no password. Read + checkout only; never edits, never touches data.json or the GitHub token ---------- */
-const STORE='Aiza’s Store',CK='aiza_cashier';
-const cashierOn=()=>{try{return localStorage.getItem(CK)==='1'}catch(e){return false}};
+const STORE='Aiza’s Store',CK='aiza_cashier',MK='aiza_mode';
+// The chosen mode ('list' | 'cashier' | 'edit') is remembered, so a reload stays where you were.
+const modeGet=()=>{try{const m=localStorage.getItem(MK);return m==='cashier'||m==='edit'?m:!m&&localStorage.getItem(CK)==='1'?'cashier':'list'}catch(e){return 'list'}};
+const modeSet=m=>{try{localStorage.setItem(MK,m);localStorage.removeItem(CK)}catch(e){}};
+let entering=false;
+const curMode=()=>edit?'edit':role==='cashier'?'cashier':'list';
 const modeName=()=>edit?'Edit':role==='cashier'?'Cashier':'Price List';
-function paintTitle(){const t=$('ttl'),m=modeName(),b=el('span','role',m);b.dataset.m=m.toLowerCase().replace(' ','');t.textContent=STORE;t.append(b)}
-function setCashier(on){role=on?'cashier':'guest';try{on?localStorage.setItem(CK,'1'):localStorage.removeItem(CK)}catch(e){}
+function paintTitle(){const t=$('ttl'),m=modeName(),b=el('button','role',entering?'Opening Edit…':m);b.type='button';b.dataset.m=curMode();b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-label','Mode: '+m+'. Change mode');t.textContent=STORE;t.append(b);document.title=m+' · '+STORE}
+function setCashier(on){role=on?'cashier':'guest';modeSet(on?'cashier':'list');
 if(!on){cart=[];pmode='r';recv='';try{if(location.hash==='#cashier')history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
 paintTitle();draw();adm()}
 function exitCashier(){if(!cart.length){setCashier(false);return}dlg('Exit cashier?',[{p:'The cart will be emptied.'}],'Exit',()=>{setCashier(false)},1)}
-const asAdmin=()=>{role='admin';cart=[];pmode='r';recv='';try{localStorage.removeItem(CK)}catch(e){}};
+const asAdmin=()=>{role='admin';cart=[];pmode='r';recv='';modeSet('edit')};
 const rnd=n=>Math.round(n*100)/100;
 // Price state of an item in the current mode: ok (one price), none (missing/unreadable) or pick (e.g. "10/25": cashier must choose one).
 function pst(it,pk){const v=pmode==='w'?it.w:it.r;if(v==null||v==='')return{k:'none'};const n=num(v);
@@ -303,7 +307,7 @@ const v=ver,out={cats:S.cats,items:S.items.filter(i=>i.n)};busy=true;adm();
 try{await ghPut(c,out);last=sig(out);savedAt=Date.now();if(v===ver){dirty=false;st='Saved'}}
 catch(e){st=why(e);toast(st,6000);if(e.message==='401')lock('expired')}
 busy=false;adm()}
-async function done(){clearTimeout(timer);if(dirty)await flush();if(dirty){toast('Not saved yet — '+st,6000);return}edit=false;role='guest';st='';draw();adm();toast('Editing finished')}
+async function done(){clearTimeout(timer);if(dirty)await flush();if(dirty){toast('Not saved yet — '+st,6000);return}edit=false;role='guest';st='';modeSet('list');draw();adm();toast('Editing finished')}
 function adm(){const a=$('adm');a.replaceChildren();
 if(!edit){if(role==='cashier'){const c=el('button','btn','Exit cashier');c.type='button';c.onclick=exitCashier;a.append(c)}return}
 a.append(el('span','st',st||'Edit mode'));
@@ -312,12 +316,16 @@ ai.title='AI search helper';ai.onclick=aiDlg;a.append(d,ai)}
 const rp=(()=>{const h=location.hostname;return h.endsWith('.github.io')?h.split('.')[0]+'/'+(location.pathname.split('/')[1]||h):''})();
 // 10 taps on the title: load the latest data with the saved token and enter edit mode.
 function login(){
+if(entering)return;
 const c=cfgGet();
 if(!c||!c.token){lock('first');return}
-ghGet(c).then(d=>{S=d;last=sig(S);cachePut(d);st='';asAdmin();edit=true;draw();adm()}).catch(e=>{
+entering=true;paintTitle();
+ghGet(c).then(d=>{if(modeGet()!=='edit')return; // the person picked another mode while this was loading
+S=d;last=sig(S);cachePut(d);st='';asAdmin();edit=true;draw();adm()}).catch(e=>{
 const m=e.message;
 if(m==='401'){lock('expired');return}
-toast(m==='data.json'?'data.json on GitHub is not in the right format':why({message:m}),6000)})}
+toast(m==='data.json'?'data.json on GitHub is not in the right format':why({message:m}),6000)}).finally(()=>{entering=false;paintTitle()})}
+const resume=()=>{if(modeGet()==='edit'&&!edit&&!locked())login()}; // back into Edit after a reload
 
 /* ---------- access gate: nothing is shown until a GitHub token works ---------- */
 const gate=$('gate'),gf=$('gf'),gm=$('gerr'),CACHE='aiza_cache_v1',DEFREPO=rp||'khiel-init/aiza-s_store';
@@ -347,6 +355,7 @@ function unlock(d){
 if(d&&!edit&&!dirty){S=d;last=sig(d);cachePut(d)} // never replace what is being edited
 document.body.classList.remove('locked');gate.hidden=true;gate.classList.remove('wait');gerr('');
 paintTitle();draw();adm();
+resume();
 if(dirty)flush()} // unsaved edits from before the token expired are saved now
 // Reads data.json with the saved token. The ETag lets GitHub answer "unchanged" (304), which is free and fast.
 async function ghRead(c,tag){
@@ -376,7 +385,7 @@ function signOut(){
 if(dirty){toast('Finish saving your changes first');return}
 dlg('Sign out?',[{p:'The price list will be hidden on this phone until you connect again. Your AI keys stay saved.'}],'Sign out',()=>{
 try{localStorage.removeItem(GK);localStorage.removeItem(CACHE)}catch(e){}
-edit=false;role='guest';cart=[];S={cats:[],items:[]};last='';etag=null;lock('first')},1)}
+edit=false;role='guest';modeSet('list');cart=[];S={cats:[],items:[]};last='';etag=null;lock('first')},1)}
 
 /* ---------- AI helper: any one key is enough; if it is busy or fails, the next one is used. Keys stay in this browser ---------- */
 const AIS='aiza_ai_v2';
@@ -651,21 +660,24 @@ r.onerror=e=>{const m={'not-allowed':'Microphone access is blocked. Please allow
 r.onend=()=>{rec=null;mic.classList.remove('on');mic.setAttribute('aria-label','Search by voice');$('q').placeholder=PH};
 try{r.start()}catch(e){rec=null}}
 if(SR)mic.onclick=voice;else mic.hidden=true;
-/* Title: tap 10× → admin login. Cart icon: tap 3× (each tap clicks) → cashier mode. */
-let taps=0,tapT,ct=0,ctT;
-const ttl=$('ttl'),logo=$('logo');
-ttl.addEventListener('contextmenu',e=>e.preventDefault());
-ttl.onclick=()=>{if(edit||dg.open)return;taps++;clearTimeout(tapT);tapT=setTimeout(()=>taps=0,2000);if(taps>=10){taps=0;clearTimeout(tapT);login()}};
-logo.addEventListener('contextmenu',e=>e.preventDefault());
-logo.onclick=()=>{if(edit||dg.open||role==='cashier')return;clearTimeout(ctT);
-if(++ct>=3){ct=0;if(navigator.vibrate)try{navigator.vibrate(80)}catch(e){}sfx.unlock();setCashier(true);toast('Cashier mode');return}
-sfx.tap();ctT=setTimeout(()=>ct=0,1500)};
+/* Cart icon or title → choose Price List, Cashier or Edit. */
+const ttl=$('ttl'),logo=$('logo'),md=$('md');
+function openModes(){if(dg.open||md.open)return;md.querySelectorAll('[data-m]').forEach(x=>x.setAttribute('aria-current',String(x.dataset.m===curMode())));md.showModal()}
+function setMode(m){
+if(md.open)md.close();
+const go=()=>{if(m==='cashier'){sfx.unlock();setCashier(true)}else{modeSet(m);paintTitle();if(m==='edit')resume()}};
+if(edit){if(m!=='edit')done().then(()=>{if(!edit&&m==='cashier')go()});return} // done() saves first
+if(role==='cashier'){if(m==='cashier')return;const leave=()=>{setCashier(false);go()};cart.length?dlg('Exit cashier?',[{p:'The cart will be emptied.'}],'Exit',leave,1):leave();return}
+go()}
+logo.onclick=ttl.onclick=openModes;
+md.onclick=e=>{if(e.target===md||e.target.closest('.mx')){md.close();return}const o=e.target.closest('[data-m]');if(o)setMode(o.dataset.m)};
 setInterval(()=>{if(!edit&&!dg.open&&!document.hidden&&!locked())boot()},60000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty){clearTimeout(timer);flush()}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!edit&&!locked())boot()}); // coming back to the app: refresh right away
-addEventListener('online',()=>{if(locked()){if(gate.dataset.why==='offline')boot(true)}else if(!edit)boot()});
+addEventListener('online',()=>{resume();if(locked()){if(gate.dataset.why==='offline')boot(true)}else if(!edit)boot()});
 addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
-if(location.hash==='#cashier'||cashierOn()){role='cashier';try{localStorage.setItem(CK,'1')}catch(e){}}
+if(location.hash==='#cashier')modeSet('cashier');
+if(modeGet()==='cashier')role='cashier';
 document.body.classList.toggle('cm',role==='cashier');
 paintTitle();adm();
 $('setBtn').onclick=settings;
