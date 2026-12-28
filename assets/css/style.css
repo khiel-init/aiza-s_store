@@ -155,3 +155,16 @@ html.hk #gate{visibility:hidden} /* returning visitor: stay blank for a moment i
 .apb{padding:14px 14px 2px}
 .ares:empty{display:none}.ares{min-height:20px;margin:-4px 0 10px;font-size:14px;font-weight:600;overflow-wrap:anywhere}.ares.good{color:var(--ac)}.ares.bad{color:var(--er)}
 .apa{display:flex;gap:8px;margin-bottom:12px}.apa .btn{flex:1;min-width:0;padding-inline:8px}
+
+/* ---------- mode tag + mode picker ---------- */
+#ttl,.logo{cursor:pointer}
+button.role{position:relative;display:inline-flex;align-items:center;gap:8px;min-height:36px;cursor:pointer}
+button.role::before{content:"";position:absolute;inset:-4px}
+button.role::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+button.role:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.mo{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;margin-bottom:10px;padding:12px 14px;text-align:left;font:inherit;color:var(--tx);background:var(--cd);border:1.5px solid var(--bd);border-radius:14px;cursor:pointer}
+.mo svg{flex:none;width:24px;height:24px;color:var(--ac)}
+.mo span{flex:1}.mo b{display:block;font:600 16px/1.3 var(--hf)}.mo small{color:var(--mu);font-size:13px}
+.mo[aria-current=true]{border:2px solid var(--ac);background:var(--bg)}
+.mo[aria-current=true]::after{content:"✓";font-weight:700;color:var(--ac)}
+#md .mx{width:100%}
