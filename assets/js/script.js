@@ -75,6 +75,7 @@ function paintTitle(){const t=$('ttl'),m=modeName(),b=el('span','role',entering?
 function setCashier(on){role=on?'cashier':'guest';modeSet(on?'cashier':'list');
 if(!on){cart=[];pmode='r';recv='';try{if(location.hash==='#cashier')history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
 paintTitle();draw();adm()}
+function exitCashier(){if(!cart.length){setCashier(false);return}dlg('Exit cashier?',[{p:'The cart will be emptied.'}],'Exit',()=>{setCashier(false)},1)}
 const asAdmin=()=>{role='admin';cart=[];pmode='r';recv='';modeSet('edit')};
 const rnd=n=>Math.round(n*100)/100;
 // Price state of an item in the current mode: ok (one price), none (missing/unreadable) or pick (e.g. "10/25": cashier must choose one).
@@ -232,7 +233,7 @@ if(keep)return;
 const cf=document.createDocumentFragment();
 ['All',...S.cats].forEach(c=>{const b=el('button','chip'+(c===cat?' on':''),c);b.onclick=()=>{cat=c;draw();const o=document.querySelector('.chip.on');if(o)o.scrollIntoView({inline:'center',block:'nearest'})};cf.append(b)});
 $('chips').setAttribute('aria-label','Categories');
-$('chips').replaceChildren(missingBtn,cf);
+$('chips').replaceChildren(cf);
 $('sub').textContent=S.items.length?S.items.length+' products in '+S.cats.length+' categories':'Wholesale and retail prices';
 const tl=$('tools');tl.replaceChildren();tl.hidden=!edit;
 if(edit){const a=el('button','btn pri','+ Add product'),b=el('button','btn','+ Add category');
@@ -308,10 +309,8 @@ catch(e){st=why(e);toast(st,6000);if(e.message==='401')lock('expired')}
 busy=false;adm()}
 async function done(){clearTimeout(timer);if(dirty)await flush();if(dirty){toast('Not saved yet — '+st,6000);return}edit=false;role='guest';st='';modeSet('list');draw();adm();toast('Editing finished')}
 function adm(){const a=$('adm');a.replaceChildren();
-if(!edit)return;
-a.append(el('span','st',st));
-const d=el('button','btn pri','Done'),ai=el('button','btn','AI');d.type=ai.type='button';d.disabled=busy;d.onclick=done;
-ai.title='AI search helper';ai.onclick=aiDlg;a.append(d,ai)}
+if(!edit){if(role==='cashier'){const c=el('button','btn','Exit cashier');c.type='button';c.onclick=exitCashier;a.append(c)}return}
+if(st)a.append(el('span','st',st))}
 const rp=(()=>{const h=location.hostname;return h.endsWith('.github.io')?h.split('.')[0]+'/'+(location.pathname.split('/')[1]||h):''})();
 // 10 taps on the title: load the latest data with the saved token and enter edit mode.
 function login(){
@@ -462,20 +461,6 @@ await sleep(wait+300)}
 throw new Error(fails.join(' · '))}
 async function aiFind(q){toast('Asking AI…');try{const j=await aiAsk('You match a customer search to products in a Philippine sari-sari store price list. Customers use English, Tagalog, Taglish or misspellings. Return JSON {"ids":[up to 8 item numbers, best first]}; use [] if nothing fits.','Search: '+q+'\n'+S.items.map((i,n)=>n+'|'+i.n+'|'+i.c+(i.a?'|'+i.a:'')).join('\n'));
 aiHits=(j.ids||[]).map(n=>S.items[n]).filter(Boolean);if(!aiHits.length){aiHits=null;toast('AI found nothing')}draw(1)}catch(e){toast('AI error: '+e.message,5000)}}
-function aiDlg(){
-const L=aiList();
-if(!L.length){dlg('AI search helper',[{p:'No AI key yet. Add any one in Settings (Groq, Google Gemini, Cerebras and OpenRouter have free plans). AI then writes search keywords for your products, so everyone’s search gets smarter.'}],'Open settings',()=>{settings()});return}
-const todo=S.items.filter(i=>!i.a);
-dlg('AI search helper',[{p:todo.length?todo.length+' of '+S.items.length+' products have no search keywords yet. AI will write them (English, Tagalog, spellings), trying '+L.map(p=>p.n).join(', then ')+'. Tap Done afterwards to publish.':'All products already have search keywords.'}],'Generate keywords',async()=>{
-if(!todo.length)return 'All products already have keywords.';
-let n=0,err='';
-try{for(let p=0;p<todo.length;p+=25){const b=todo.slice(p,p+25);toast('AI keywords '+Math.min(p+25,todo.length)+'/'+todo.length,4000);
-const j=await aiAsk('For each numbered product from a Philippine sari-sari store price list, give 3-8 lowercase search keywords customers might type: English and Tagalog names, product type, common misspellings. No prices, no repeating the full name. Return JSON {"items":{"<number>":"keywords"}}.',b.map((i,k)=>k+'|'+i.n+'|'+i.c).join('\n'));
-b.forEach((i,k)=>{const w=String(j.items&&j.items[k]||'').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').replace(/\s+/g,' ').trim().slice(0,120);if(w){i.a=w;n++}})}}catch(e){err=e.message}
-if(n){mark();draw()}
-if(err)return 'AI error: '+err+(n?' ('+n+' products done so far)':'');
-toast(n+' products got keywords. Tap Done to publish.')})}
-
 /* ---------- settings: light/dark, AI keys, GitHub sign out ---------- */
 function provCard(p){
 const o=aiGet(),d=el('details','ap'),sm=el('summary'),ok=el('span','tg ok','Saved'),b=el('div','apb'),
@@ -671,9 +656,10 @@ go()}
 logo.onclick=openModes;
 md.onclick=e=>{if(e.target===md||e.target.closest('.mx')){md.close();return}const o=e.target.closest('[data-m]');if(o)setMode(o.dataset.m)};
 setInterval(()=>{if(!edit&&!dg.open&&!document.hidden&&!locked())boot()},60000);
+setInterval(()=>{if(dirty&&!busy&&!locked()&&!st.startsWith('Changed'))flush()},30000); // retry a save that failed
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty){clearTimeout(timer);flush()}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!edit&&!locked())boot()}); // coming back to the app: refresh right away
-addEventListener('online',()=>{resume();if(locked()){if(gate.dataset.why==='offline')boot(true)}else if(!edit)boot()});
+addEventListener('online',()=>{if(dirty&&!locked())flush();resume();if(locked()){if(gate.dataset.why==='offline')boot(true)}else if(!edit)boot()});
 addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 if(location.hash==='#cashier')modeSet('cashier');
 if(modeGet()==='cashier')role='cashier';
